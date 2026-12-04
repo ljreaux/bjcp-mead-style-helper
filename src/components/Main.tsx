@@ -3,25 +3,24 @@ import useSteps from "@/hooks/useSteps";
 import { Results, PageOne, PageTwo, InfoPage } from "./questions";
 import { Button } from "./ui/button";
 import { useMeadStyle } from "@/hooks/useMeadStyle";
-import { ModeToggle } from "./mode-toggle";
 
 const stepConfig = [
   {
     key: "Card 0",
-    components: [<InfoPage />],
+    components: [<InfoPage />]
   },
   {
     key: "Card 1",
-    components: [<PageOne />],
+    components: [<PageOne />]
   },
   {
     key: "Card 2",
-    components: [<PageTwo />],
+    components: [<PageTwo />]
   },
   {
     key: "Results Card",
-    components: [<Results />],
-  },
+    components: [<Results />]
+  }
 ];
 
 function Main() {
@@ -32,7 +31,7 @@ function Main() {
     isSpecialty,
     isBraggot,
     isHistorical,
-    warning,
+    warning
   } = useMeadStyle();
 
   const steps = stepConfig.map(({ key, components }) => (
@@ -60,10 +59,6 @@ function Main() {
 
   return (
     <main className="p-4 flex flex-col gap-4">
-      <header className="w-full flex justify-between">
-        <h1 className="text-4xl font-bold">BJCP Mead Style Helper</h1>
-        <ModeToggle />
-      </header>
       {step}
       <div className="flex gap-4 py-4">
         {isFirst || (
@@ -77,17 +72,6 @@ function Main() {
           </Button>
         )}
       </div>
-      <footer className="fixed bottom-2 inset-x-0 text-center text-sm text-muted-foreground">
-        Built by{" "}
-        <a
-          href="https://github.com/ljreaux"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline hover:text-primary transition-colors"
-        >
-          ljreaux
-        </a>
-      </footer>
     </main>
   );
 }
