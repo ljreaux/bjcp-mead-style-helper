@@ -7,19 +7,19 @@ import { useMeadStyle } from "@/hooks/useMeadStyle";
 const stepConfig = [
   {
     key: "Card 0",
-    components: [<InfoPage />]
+    component: <InfoPage />
   },
   {
     key: "Card 1",
-    components: [<PageOne />]
+    component: <PageOne />
   },
   {
     key: "Card 2",
-    components: [<PageTwo />]
+    component: <PageTwo />
   },
   {
     key: "Results Card",
-    components: [<Results />]
+    component: <Results />
   }
 ];
 
@@ -34,8 +34,8 @@ function Main() {
     warning
   } = useMeadStyle();
 
-  const steps = stepConfig.map(({ key, components }) => (
-    <div key={key}>{components}</div>
+  const steps = stepConfig.map(({ key, component }) => (
+    <div key={key}>{component}</div>
   ));
 
   const { step, next, back, isLast, isFirst, currentStepIndex } =

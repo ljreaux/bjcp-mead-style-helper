@@ -1,25 +1,51 @@
 import {
   cloneElement,
+  useEffect,
   useId,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode
 } from "react";
-import { ExternalLink, Plus, RefreshCw, RotateCcw, X } from "lucide-react";
+import {
+  ExternalLink,
+  MessageCircle,
+  Plus,
+  RefreshCw,
+  Check,
+  Link2,
+  RotateCcw,
+  X
+} from "lucide-react";
 import {
   classifyMead,
+  describeMead,
   initialMead,
   type Mead2026
 } from "@/lib/mead2026/classify";
 import {
   ingredientGroups,
   ingredients as bundledIngredients,
+  polishVarieties,
+  polishVariety,
+  type PolishVariety,
   styles,
   styleLink,
   type IngredientGroup
 } from "@/lib/mead2026/styles";
 import { useIngredients2026 } from "@/hooks/useIngredients2026";
-import { ingredientNameKey } from "@/lib/mead2026/ingredients";
+import {
+  ingredientNameKey,
+  searchRedirect
+} from "@/lib/mead2026/ingredients";
+import { useChatLauncher } from "@/hooks/useChatLauncher";
+import {
+  loadSavedMead,
+  readSharedMead,
+  saveMead,
+  shareUrl
+} from "@/lib/mead2026/persist";
+import { cn } from "@/lib/utils";
 import { Skeleton } from "./ui/skeleton";
 import { Button } from "./ui/button";
 import {
@@ -29,7 +55,13 @@ import {
   CardTitle,
   CardDescription
 } from "./ui/card";
-import { Field as FormField, FieldLabel } from "./ui/field";
+import {
+  Field as FormField,
+  FieldDescription,
+  FieldLabel,
+  FieldLegend,
+  FieldSet
+} from "./ui/field";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { Checkbox } from "./ui/checkbox";
@@ -57,13 +89,21 @@ type ControlProps = { id?: string; "aria-describedby"?: string };
 function Field({
   label,
   children,
-  hint
+  hint,
+  description
 }: {
   label: string;
   children: ReactElement<ControlProps>;
   hint?: string;
+  description?: ReactNode;
 }) {
   const id = useId();
+  const describedBy = [
+    hint && `${id}-hint`,
+    description && `${id}-description`
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <FormField>
@@ -77,8 +117,13 @@ function Field({
       </div>
       {cloneElement(children, {
         id,
-        "aria-describedby": hint ? `${id}-hint` : undefined
+        "aria-describedby": describedBy || undefined
       })}
+      {description && (
+        <FieldDescription id={`${id}-description`}>
+          {description}
+        </FieldDescription>
+      )}
     </FormField>
   );
 }
@@ -114,16 +159,18 @@ function Choice({
   value,
   options,
   onChange,
-  hint
+  hint,
+  description
 }: {
   label: string;
   value: string;
   options: readonly string[];
   onChange: (value: string) => void;
   hint?: string;
+  description?: ReactNode;
 }) {
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} description={description}>
       <OptionSelect value={value} onValueChange={onChange}>
         {options.map((option) => (
           <SelectItem key={option} value={option}>
@@ -135,6 +182,136 @@ function Choice({
   );
 }
 
+const characterOptions = [
+  {
+    value: "regular",
+    title: "Standard",
+    description: "Ordinary honey character."
+  },
+  {
+    value: "bochet",
+    title: "Bochet",
+    description: "Noticeable caramelized honey."
+  },
+  {
+    value: "polish",
+    title: "Polish mead",
+    description: "Czwórniak, Trójniak, Dwójniak, or Półtorak."
+  }
+] as const satisfies readonly {
+  value: Mead2026["character"];
+  title: string;
+  description: string;
+}[];
+
+function CharacterChoice({
+  value,
+  onChange
+}: {
+  value: Mead2026["character"];
+  onChange: (value: Mead2026["character"]) => void;
+}) {
+  const name = useId();
+
+  return (
+    <FieldSet className="gap-3">
+      <FieldLegend variant="label" className="mb-0">
+        Mead type
+      </FieldLegend>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {characterOptions.map((option) => (
+          <label
+            key={option.value}
+            className="flex cursor-pointer flex-col gap-1 rounded-lg border p-3 text-sm transition-colors hover:bg-accent/50 has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+          >
+            <span className="flex items-center gap-2 font-medium">
+              <input
+                type="radio"
+                name={name}
+                value={option.value}
+                checked={value === option.value}
+                onChange={() => onChange(option.value)}
+                className="size-4 accent-primary"
+              />
+              {option.title}
+            </span>
+            <span className="pl-6 text-xs leading-relaxed text-muted-foreground">
+              {option.description}
+            </span>
+          </label>
+        ))}
+      </div>
+      {value === "bochet" && (
+        <FieldDescription>
+          Bochet needs noticeable caramelized honey character. Any fruit or
+          spices should support it, not dominate. Describe other combinations as
+          experimental below.
+        </FieldDescription>
+      )}
+    </FieldSet>
+  );
+}
+
+function PolishVarietyTable({ selected }: { selected: string }) {
+  return (
+    <div className="overflow-x-auto rounded-lg border">
+      <table className="w-full text-left text-xs">
+        <caption className="sr-only">Polish mead varieties</caption>
+        <thead className="bg-muted/50 text-muted-foreground">
+          <tr>
+            <th scope="col" className="px-3 py-2 font-medium">
+              Variety
+            </th>
+            <th scope="col" className="px-3 py-2 font-medium">
+              Honey : water
+            </th>
+            <th scope="col" className="px-3 py-2 font-medium">
+              Min. age
+            </th>
+            <th scope="col" className="px-3 py-2 font-medium">
+              ABV
+            </th>
+            <th scope="col" className="px-3 py-2 font-medium">
+              Typical sweetness
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {(
+            Object.entries(polishVarieties) as [
+              PolishVariety,
+              (typeof polishVarieties)[PolishVariety]
+            ][]
+          ).map(([name, v]) => (
+            <tr
+              key={name}
+              aria-current={name === selected || undefined}
+              className="border-t aria-current:bg-primary/10 aria-current:font-medium"
+            >
+              <th scope="row" className="px-3 py-2 font-medium">
+                {name}
+              </th>
+              <td className="px-3 py-2">{v.ratio}</td>
+              <td className="px-3 py-2">{v.minAge}</td>
+              <td className="px-3 py-2">{v.abv}</td>
+              <td className="px-3 py-2">{v.sweetness}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// localStorage access itself throws when storage is blocked.
+const browserStorage = () => {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
 export function Helper2026() {
   const {
     data: sharedIngredients,
@@ -144,10 +321,64 @@ export function Helper2026() {
   } = useIngredients2026();
   const ingredients = sharedIngredients ?? bundledIngredients;
 
-  const [mead, setMead] = useState<Mead2026>(initialMead);
+  // A shared link wins over the mead saved in this browser; the saved one
+  // stays restorable until the brewer edits or starts over.
+  const [initial] = useState(() => {
+    const saved = loadSavedMead(browserStorage());
+    const shared = readSharedMead(window.location.hash);
+    return { mead: shared ?? saved ?? initialMead, shared: !!shared, saved };
+  });
+  const [mead, setMead] = useState<Mead2026>(initial.mead);
+  const [linkNotice, setLinkNotice] = useState<{ restore: Mead2026 | null } | null>(
+    initial.shared ? { restore: initial.saved } : null
+  );
+  const [shareStatus, setShareStatus] = useState("");
+
+  useEffect(() => {
+    if (initial.shared)
+      history.replaceState(
+        history.state,
+        "",
+        window.location.pathname + window.location.search
+      );
+  }, [initial.shared]);
+
+  useEffect(() => saveMead(browserStorage(), mead), [mead]);
+
+  useEffect(() => {
+    if (!shareStatus) return;
+    const timer = setTimeout(() => setShareStatus(""), 4000);
+    return () => clearTimeout(timer);
+  }, [shareStatus]);
+
+  const copyShareLink = async () => {
+    const url = shareUrl(mead, window.location);
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareStatus("Link copied.");
+    } catch {
+      history.replaceState(history.state, "", url);
+      setShareStatus("Couldn’t copy. The link is in the address bar.");
+    }
+  };
   const [search, setSearch] = useState("");
   const [customName, setCustomName] = useState("");
   const [customGroup, setCustomGroup] = useState<IngredientGroup>("fruit");
+  const [entryKey, setEntryKey] = useState(0);
+  const openChat = useChatLauncher();
+  const listId = useId();
+  const styleCardRef = useRef<HTMLDivElement>(null);
+  const [styleCardVisible, setStyleCardVisible] = useState(true);
+
+  useEffect(() => {
+    const card = styleCardRef.current;
+    if (!card || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setStyleCardVisible(entry.isIntersecting)
+    );
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, []);
 
   const update = <K extends keyof Mead2026>(key: K, value: Mead2026[K]) => {
     setMead((previous) => ({ ...previous, [key]: value }));
@@ -156,11 +387,30 @@ export function Helper2026() {
   const result = classifyMead(mead);
   const title = `${result.code}. ${styles[result.code].name}`;
   const polish = result.base === "M4C";
+  const variety = polishVariety(mead.polishVariety);
   const filtered = ingredients.filter((i) =>
     `${i.name} ${ingredientGroups[i.group]}`
       .toLowerCase()
-      .includes(search.toLowerCase())
+      .includes(search.trim().toLowerCase())
   );
+  const grouped = (Object.keys(ingredientGroups) as IngredientGroup[])
+    .map((group) => ({
+      group,
+      items: filtered.filter((i) => i.group === group)
+    }))
+    .filter(({ items }) => items.length > 0);
+  const redirect = searchRedirect(search);
+  const isSelected = (name: string) =>
+    mead.ingredients.some(
+      (i) => ingredientNameKey(i.name) === ingredientNameKey(name)
+    );
+  const removeIngredient = (name: string) =>
+    update(
+      "ingredients",
+      mead.ingredients.filter(
+        (i) => ingredientNameKey(i.name) !== ingredientNameKey(name)
+      )
+    );
 
   const addIngredient = (name: string, group: IngredientGroup) => {
     if (
@@ -184,18 +434,70 @@ export function Helper2026() {
             suggested style and entry information update as you go.
           </p>
         </div>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setMead(initialMead);
-            setSearch("");
-            setCustomName("");
-            setCustomGroup("fruit");
-          }}
-        >
-          <RotateCcw size={15} /> Start over
-        </Button>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void copyShareLink()}>
+              {shareStatus === "Link copied." ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <Link2 size={15} aria-hidden="true" />
+              )}
+              {shareStatus === "Link copied." ? "Link copied" : "Copy link"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setMead(initialMead);
+                setSearch("");
+                setCustomName("");
+                setCustomGroup("fruit");
+                setEntryKey((key) => key + 1);
+                setLinkNotice(null);
+              }}
+            >
+              <RotateCcw size={15} /> Start over
+            </Button>
+          </div>
+          <p role="status" className="text-xs text-muted-foreground">
+            {shareStatus && shareStatus !== "Link copied."
+              ? shareStatus
+              : "Saved in this browser."}
+          </p>
+        </div>
       </div>
+      {linkNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/10 p-3 text-sm"
+        >
+          <span>Opened a mead from a shared link.</span>
+          <div className="flex gap-2">
+            {linkNotice.restore && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMead(linkNotice.restore!);
+                  setEntryKey((key) => key + 1);
+                  setLinkNotice(null);
+                }}
+              >
+                Restore my previous mead
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Dismiss"
+              onClick={() => setLinkNotice(null)}
+            >
+              <X size={14} aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div className="space-y-6">
           <Card aria-labelledby="ingredients-title">
@@ -204,27 +506,29 @@ export function Helper2026() {
             </CardHeader>
             <CardContent className="space-y-4">
               {isError && (
-                <div className="flex items-center gap-1">
-                  <Badge variant="outline">Built-in list</Badge>
-                  <HelpTooltip label="Built-in ingredient list">
-                    The shared ingredient list is temporarily unavailable. You
-                    can use the built-in suggestions or add custom ingredients.
-                  </HelpTooltip>
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground"
+                >
+                  <span>
+                    Couldn’t load the full ingredient list, so a shorter
+                    built-in list is shown. Custom ingredients still work.
+                  </span>
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Retry loading shared ingredients"
+                    variant="outline"
+                    size="sm"
                     onClick={() => void refetch()}
                   >
-                    <RefreshCw className="size-4" />
+                    <RefreshCw className="size-4" /> Retry
                   </Button>
                 </div>
               )}
 
               <Field
                 label="Search ingredients"
-                hint="Honey and water are assumed. Add flavor ingredients; omit neutral processing aids and tea used only for tannin. Use culinary groupings: mango is stone fruit; coconut and citrus zest are spices; rhubarb and chile peppers are vegetables. Select caramelized honey and spirit-soaked wood in Process & character."
+                description="Honey and water are assumed. Use culinary groupings: mango is stone fruit; citrus zest, coconut, and nuts are spices; rhubarb and chile peppers are vegetables."
+                hint="Omit neutral processing aids, tea used only for tannin, and spices that can’t be perceived. Noticeable table salt counts as a spice. Choose caramelized honey and spirit-soaked wood under Process & character."
               >
                 <Input
                   type="search"
@@ -233,54 +537,99 @@ export function Helper2026() {
                   placeholder="Try pear, vanilla, or pumpkin…"
                 />
               </Field>
-              <ScrollArea className="my-4 h-56 rounded-lg border">
-                <div className="grid grid-cols-2 gap-3 p-4">
+              <ScrollArea className="h-72 rounded-lg border">
+                <div className="space-y-4 p-4 pt-0">
                   {isPending ? (
                     <div
                       role="status"
                       aria-label="Loading shared ingredients"
-                      className="col-span-2 grid grid-cols-2 gap-3"
+                      className="grid grid-cols-2 gap-3 pt-4"
                     >
                       {Array.from({ length: 12 }, (_, index) => (
                         <Skeleton key={index} className="h-5 w-full" />
                       ))}
                     </div>
                   ) : (
-                    filtered.map((ingredient) => (
-                      <Label
-                        key={ingredient.name}
-                        className="items-start leading-relaxed"
+                    grouped.map(({ group, items }) => (
+                      <div
+                        key={group}
+                        role="group"
+                        aria-labelledby={`${listId}-${group}`}
                       >
-                        <Checkbox
-                          checked={mead.ingredients.some(
-                            (i) =>
-                              ingredientNameKey(i.name) ===
-                              ingredientNameKey(ingredient.name)
-                          )}
-                          onCheckedChange={(checked) =>
-                            checked === true
-                              ? addIngredient(ingredient.name, ingredient.group)
-                              : update(
-                                  "ingredients",
-                                  mead.ingredients.filter(
-                                    (i) =>
-                                      ingredientNameKey(i.name) !==
-                                      ingredientNameKey(ingredient.name)
-                                  )
-                                )
-                          }
-                        />
-                        {ingredient.name}
-                      </Label>
+                        <p
+                          id={`${listId}-${group}`}
+                          className="sticky top-0 z-10 bg-card pt-4 pb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                        >
+                          {ingredientGroups[group]}
+                        </p>
+                        <div className="grid grid-cols-2 gap-3">
+                          {items.map((ingredient) => (
+                            <Label
+                              key={ingredient.name}
+                              className="items-start leading-relaxed"
+                            >
+                              <Checkbox
+                                checked={isSelected(ingredient.name)}
+                                onCheckedChange={(checked) =>
+                                  checked === true
+                                    ? addIngredient(
+                                        ingredient.name,
+                                        ingredient.group
+                                      )
+                                    : removeIngredient(ingredient.name)
+                                }
+                              />
+                              {ingredient.name}
+                            </Label>
+                          ))}
+                        </div>
+                      </div>
                     ))
                   )}
                   {!isPending && !filtered.length && (
-                    <p className="col-span-2 text-sm text-muted-foreground">
-                      No match. Add and categorize an ingredient below.
+                    <p
+                      role="status"
+                      className="pt-4 text-sm leading-relaxed text-muted-foreground"
+                    >
+                      {redirect
+                        ? `${redirect} Otherwise, add it below as a custom ingredient.`
+                        : "No match. Add it below as a custom ingredient and choose its group."}
                     </p>
                   )}
                 </div>
               </ScrollArea>
+              {mead.ingredients.length > 0 && (
+                <ul
+                  className="flex flex-wrap gap-2"
+                  aria-label="Selected ingredients"
+                >
+                  {mead.ingredients.map((ingredient) => (
+                    <li key={ingredient.name}>
+                      <Badge
+                        variant="outline"
+                        className="max-w-full gap-2 whitespace-normal rounded-lg py-1 pl-3"
+                      >
+                        <span>
+                          {ingredient.name}{" "}
+                          <span className="text-muted-foreground">
+                            · {ingredientGroups[ingredient.group]}
+                          </span>
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remove ${ingredient.name}`}
+                          className="size-6"
+                          onClick={() => removeIngredient(ingredient.name)}
+                        >
+                          <X size={14} />
+                        </Button>
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <form
                 className="grid gap-3"
                 onSubmit={(event) => {
@@ -320,47 +669,6 @@ export function Helper2026() {
                   </Button>
                 </div>
               </form>
-              {mead.ingredients.length > 0 && (
-                <ul
-                  className="mt-4 flex flex-wrap gap-2"
-                  aria-label="Selected ingredients"
-                >
-                  {mead.ingredients.map((ingredient) => (
-                    <li key={ingredient.name}>
-                      <Badge
-                        variant="outline"
-                        className="max-w-full gap-2 whitespace-normal rounded-lg py-1 pl-3"
-                      >
-                        <span>
-                          {ingredient.name}{" "}
-                          <span className="text-muted-foreground">
-                            · {ingredientGroups[ingredient.group]}
-                          </span>
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Remove ${ingredient.name}`}
-                          className="size-6"
-                          onClick={() =>
-                            update(
-                              "ingredients",
-                              mead.ingredients.filter(
-                                (i) =>
-                                  ingredientNameKey(i.name) !==
-                                  ingredientNameKey(ingredient.name)
-                              )
-                            )
-                          }
-                        >
-                          <X size={14} />
-                        </Button>
-                      </Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </CardContent>
           </Card>
           <Card aria-labelledby="character-title">
@@ -368,56 +676,45 @@ export function Helper2026() {
               <CardTitle id="character-title">2. Process & character</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Field
-                label="Honey / traditional character"
-                hint={
-                  mead.character === "bochet"
-                    ? "M4B requires caramelization character. Fruit and spices must support it at a background level. Describe combinations outside that definition as experimental below."
-                    : undefined
-                }
-              >
-                <OptionSelect
-                  value={mead.character}
-                  onValueChange={(value) =>
-                    update("character", value as Mead2026["character"])
-                  }
-                >
-                  <SelectItem value="regular">
-                    Regular honey character
-                  </SelectItem>
-                  <SelectItem value="bochet">
-                    Bochet — noticeable caramelized honey
-                  </SelectItem>
-                  <SelectItem value="polish">
-                    Polish — traditional variety and mature character
-                  </SelectItem>
-                </OptionSelect>
-              </Field>
+              <CharacterChoice
+                value={mead.character}
+                onChange={(value) => update("character", value)}
+              />
               {mead.character === "polish" && (
                 <>
                   <Field
                     label="Polish variety"
-                    hint="Confirm honey:water ratio and minimum maturation: Czwórniak 1:3 / 9 months; Trójniak 1:2 / 1 year; Dwójniak 1:1 / 2 years; Półtorak 1:0.5 / 3 years. M4C assumes still carbonation and the variety’s strength. Nontraditional ingredients or ratios belong in M4F."
+                    description="The variety sets strength and carbonation (still). Choosing one also fills in its typical sweetness, which you can change."
+                    hint="Fortifying with distilled spirits is allowed. Fruit juice, spices, and hops are traditional; fruit juice replaces at least 30% of the water. Nontraditional ingredients or other honey-to-water ratios belong in M4F."
                   >
                     <OptionSelect
                       value={mead.polishVariety}
-                      onValueChange={(value) => update("polishVariety", value)}
+                      onValueChange={(value) => {
+                        const variety = polishVariety(value);
+                        setMead((previous) => ({
+                          ...previous,
+                          polishVariety: value,
+                          sweetness: variety?.sweetness ?? previous.sweetness
+                        }));
+                      }}
                     >
                       <SelectItem value="unspecified">
                         Select a variety…
                       </SelectItem>
-                      {["Czwórniak", "Trójniak", "Dwójniak", "Półtorak"].map(
-                        (v) => (
-                          <SelectItem key={v} value={v}>
-                            {v}
-                          </SelectItem>
-                        )
-                      )}
+                      {Object.keys(polishVarieties).map((v) => (
+                        <SelectItem key={v} value={v}>
+                          {v}
+                        </SelectItem>
+                      ))}
                     </OptionSelect>
                   </Field>
+                  <PolishVarietyTable selected={mead.polishVariety} />
                 </>
               )}
-              <Field label="Wood & barrel character">
+              <Field
+                label="Wood & barrel character"
+                description="Noticeable wood must be declared in any style. Above a background level, the entry moves to Wood-Aged or Barrel-Aged Mead."
+              >
                 <OptionSelect
                   value={mead.aging}
                   onValueChange={(value) =>
@@ -460,7 +757,8 @@ export function Helper2026() {
               )}
               <Field
                 label="Experimental ingredients or process"
-                hint="Leave blank if an established style fits. Describe alternative sugars, souring, icing, smoke, a historical style other than Polish, nontraditional Polish ingredients, or other unusual combinations. Hops alone are experimental; braggot and traditional Polish mead allow them."
+                description="Leave blank if an established style fits."
+                hint="Describe alternative sugars, souring, icing, smoke, non-traditional yeasts or bacteria, a historical style other than Polish, nontraditional Polish ingredients, or other unusual combinations. Hops alone are experimental; braggot and traditional Polish mead allow them."
               >
                 <Textarea
                   rows={3}
@@ -486,9 +784,20 @@ export function Helper2026() {
                   update("sweetness", value as Mead2026["sweetness"])
                 }
                 hint="These are BJCP’s three guideline levels. Choose by taste, not final gravity alone. Competition forms may use more sweetness choices; use their definitions."
+                description={
+                  polish && variety
+                    ? `Typical for ${mead.polishVariety}: ${variety.sweetness} (FG ${variety.fg}). Polish mead still requires declaring the perceived sweetness.`
+                    : undefined
+                }
               />
-              <div className="grid gap-4 sm:grid-cols-2">
-                {!polish && (
+              {polish ? (
+                <p className="rounded-lg bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground">
+                  {variety
+                    ? `Strength and carbonation come from the variety: ${mead.polishVariety}, ${variety.abv} ABV, still.`
+                    : "Strength and carbonation come from the Polish variety. Select one under Process & character."}
+                </p>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
                   <Choice
                     label="Carbonation"
                     value={mead.carbonation}
@@ -497,18 +806,17 @@ export function Helper2026() {
                       update("carbonation", value as Mead2026["carbonation"])
                     }
                   />
-                )}
-
-                <Choice
-                  label="Strength"
-                  value={mead.strength}
-                  options={["Hydromel", "Standard", "Sack"]}
-                  onChange={(value) =>
-                    update("strength", value as Mead2026["strength"])
-                  }
-                  hint="Hydromel 3.5–7.5%; Standard 7.5–14%; Sack 14–18% ABV. Use the finished mead’s ABV when a competition form requires a selection."
-                />
-              </div>
+                  <Choice
+                    label="Strength"
+                    value={mead.strength}
+                    options={["Hydromel", "Standard", "Sack"]}
+                    onChange={(value) =>
+                      update("strength", value as Mead2026["strength"])
+                    }
+                    hint="Hydromel 3.5–7.5%; Standard 7.5–14%; Sack 14–18% ABV. Use the finished mead’s ABV when a competition form requires a selection."
+                  />
+                </div>
+              )}
 
               <Field label="Honey varieties (optional)">
                 <Input
@@ -517,7 +825,13 @@ export function Helper2026() {
                   placeholder="e.g., orange blossom, wildflower"
                 />
               </Field>
-              <Field label="Spicy heat, if present">
+              {mead.ingredients.some(
+                (i) => i.group === "spice" || i.group === "vegetable"
+              ) && (
+              <Field
+                label="Spicy heat, if present"
+                description="For chile or other spicy-hot meads. BJCP asks for the heat level so judges can taste entries from mildest to hottest."
+              >
                 <OptionSelect
                   value={mead.heat}
                   onValueChange={(value) => update("heat", value)}
@@ -530,9 +844,10 @@ export function Helper2026() {
                   ))}
                 </OptionSelect>
               </Field>
+              )}
               <Field
                 label="Potential allergens"
-                hint="For the competition’s separate allergen field, list all potential allergens, even if already declared as ingredients or imperceptible. For mead, review malt and other gluten sources too."
+                hint="List potential allergens even if judges can’t perceive them. The 2026 guidelines say not to repeat ingredients already declared or required by the style, such as malt in a braggot. Follow your competition’s form if it asks otherwise."
               >
                 <Input
                   value={mead.allergens}
@@ -547,7 +862,7 @@ export function Helper2026() {
           className="space-y-5 lg:sticky lg:top-6"
           aria-label="Style recommendation"
         >
-          <Card className="gap-0 overflow-hidden pt-0">
+          <Card ref={styleCardRef} className="gap-0 overflow-hidden pt-0">
             <CardHeader className="border-b bg-primary/10 p-6">
               <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
                 Suggested style · BJCP 2026
@@ -577,13 +892,24 @@ export function Helper2026() {
               >
                 Read the official style <ExternalLink size={14} />
               </a>
+              <div className="space-y-2 border-t pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => openChat(describeMead(mead, result))}
+                >
+                  <MessageCircle size={15} aria-hidden="true" /> Ask about
+                  this mead
+                </Button>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Opens chat with your selections filled in. Nothing is sent
+                  until you press Send.
+                </p>
+              </div>
             </CardContent>
           </Card>
-          <CompetitionEntry
-            key={JSON.stringify(mead)}
-            mead={mead}
-            result={result}
-          />
+          <CompetitionEntry key={entryKey} mead={mead} result={result} />
 
           <Accordion
             type="single"
@@ -613,6 +939,28 @@ export function Helper2026() {
             </AccordionItem>
           </Accordion>
         </aside>
+      </div>
+      <div
+        className={cn(
+          "fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur lg:hidden",
+          styleCardVisible && "hidden"
+        )}
+      >
+        <button
+          type="button"
+          className="flex min-h-16 w-full flex-col justify-center px-4 pr-28 text-left"
+          onClick={() =>
+            styleCardRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "start"
+            })
+          }
+        >
+          <span className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+            Suggested style
+          </span>
+          <span className="truncate font-semibold">{title}</span>
+        </button>
       </div>
     </div>
   );

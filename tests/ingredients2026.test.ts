@@ -2,7 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import {
   fetchSharedIngredients,
   ingredientNameKey,
-  normalizeSharedIngredients
+  normalizeSharedIngredients,
+  searchRedirect
 } from "../src/lib/mead2026/ingredients";
 
 const row = (
@@ -128,5 +129,23 @@ describe("shared 2026 ingredients", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+});
+
+describe("search redirects", () => {
+  test("points processes and settings to the right control", () => {
+    expect(searchRedirect("smoked honey")).toContain("Experimental");
+    expect(searchRedirect("Brett")).toContain("Experimental");
+    expect(searchRedirect("iced")).toContain("Experimental");
+    expect(searchRedirect("bourbon barrel")).toContain("Wood & barrel");
+    expect(searchRedirect("oak")).toContain("Wood & barrel");
+    expect(searchRedirect("bochet")).toContain("Bochet");
+    expect(searchRedirect("Trójniak")).toContain("Polish");
+    expect(searchRedirect("honey")).toContain("assumed");
+  });
+
+  test("ignores ordinary ingredients and partial-word lookalikes", () => {
+    for (const query of ["", "rice", "licorice", "honeydew", "woodruff", "pear"])
+      expect(searchRedirect(query)).toBeNull();
   });
 });

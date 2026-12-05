@@ -15,8 +15,13 @@ The **2026 guidelines** tab is the default. The original **2015 · Legacy** wiza
 - Handles pome-fruit cyser, mixed fruit, separate Metheglin and Vegetable Mead styles, fruit and spice combinations, braggot, bochet, Polish mead, wood aging, barrel aging, and experimental additions.
 - Shows the reason for the suggested category and links to the official style.
 - Shows style, strength, carbonation, and sweetness as separate form selections.
-- Generates separate Required Info and Optional Info drafts with individual copy buttons and 255-character counts. Drafts can be shortened without automatically truncating required details; changing mead selections regenerates them.
-- Keeps allergens in a separate Possible Allergens field and explains the difference between BJCP’s three sweetness levels and competition forms with five choices.
+- Generates separate Required Info and Optional Info drafts with individual copy buttons and 255-character counts. Drafts can be shortened without automatically truncating required details. Unedited drafts follow the form; edited drafts are kept, and a form change offers the updated text instead of overwriting the edits.
+- Keeps allergens in a separate Possible Allergens field. Following the 2026 entry instructions, the guidance says not to repeat ingredients already declared or required by the style. It also explains the difference between BJCP’s three sweetness levels and competition forms with five choices.
+- Declares noticeable wood in Required Info at any level, as the 2026 entry instructions require; wood above a background level moves the entry to M4D or M4E.
+- Groups the ingredient list by 2026 ingredient group. Searches for processes or settings handled elsewhere (smoke, icing, Brett, barrels, bochet, Polish varieties) point to the right control.
+- On small screens, a bar at the bottom shows the current suggested style while the form is being filled in.
+- Saves the form in the browser (`localStorage`) so it survives a reload. **Copy link** puts the mead in the URL fragment, which isn't sent to the server; opening a shared link offers to restore the mead previously saved in that browser. Saved and shared data is validated field by field before use.
+- Polish mead takes strength and still carbonation from the selected variety and pre-fills the variety's typical sweetness, which stays editable because M4C still requires declaring it. Fortification with distilled spirits stays in M4C; liqueurs remain experimental.
 - Checks missing specialty details before copying Required Info. Empty and over-limit fields cannot be copied.
 - Uses shadcn Tabs, Card, Field, Select, Input, Textarea, Checkbox, Badge, ScrollArea, Alert, Accordion, Button, and Skeleton components, with light and dark themes.
 
@@ -57,6 +62,9 @@ To use an existing local MeadTools server, start this helper with `VITE_MEADTOOL
 The floating **Ask about your mead** bubble uses MeadTools’ anonymous 2026 classification service. Chat stays available alongside the form. Closing and reopening it preserves the conversation and unsent draft until the page is reloaded. Press Enter to send or Shift+Enter for a new line.
 The helper stays static: no model keys, provider calls, account tokens, or server
 credentials are bundled in the frontend. Chat does not modify form selections.
+**Ask about this mead** on the suggested-style card opens chat with a description
+of the current form selections in the composer; nothing is sent until the user
+presses Send.
 
 For the approved local integration, use:
 

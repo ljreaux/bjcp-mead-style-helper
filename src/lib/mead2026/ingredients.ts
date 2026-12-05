@@ -88,3 +88,34 @@ export async function fetchSharedIngredients(
     signal?.removeEventListener("abort", abort);
   }
 }
+
+// Searches for things the helper handles outside the ingredient list. Only
+// shown when the search has no ingredient match.
+const searchRedirects: [RegExp, string][] = [
+  [
+    /bochet|caramel|burnt honey|heated honey|toasted honey/i,
+    "Caramelized honey is set under Process & character → Bochet."
+  ],
+  [
+    /barrel|spirit[- ]soaked|\boak\b|\bwood\b|staves?\b|toast/i,
+    "Wood and barrels are set under Process & character → Wood & barrel character."
+  ],
+  [
+    /polish|czw[oó]rniak|tr[oó]jniak|dw[oó]jniak|p[oó][lł]torak/i,
+    "Polish varieties are set under Process & character."
+  ],
+  [
+    /smok|\bic(e|ed|ing)\b|freez|frozen|\bsour|brett|lacto|lambic|\bsake\b|koji|yeast|bacteria|kveik/i,
+    "Processes and non-traditional yeasts or bacteria go in Experimental ingredients or process."
+  ],
+  [
+    /\bhoney\b|\bwater\b/i,
+    "Honey and water are assumed. List honey varieties under Entry details."
+  ]
+];
+
+export function searchRedirect(query: string): string | null {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+  return searchRedirects.find(([pattern]) => pattern.test(trimmed))?.[1] ?? null;
+}

@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   classifyMead,
+  describeMead,
   initialMead,
   type Mead2026
 } from "../src/lib/mead2026/classify";
 import {
   ingredients,
+  polishVariety,
   styles,
   styleLink,
   type IngredientGroup
@@ -133,7 +135,7 @@ describe("BJCP 2026 classification", () => {
     expect(classify(["experimental"], { aging: "barrel" }).code).toBe("M4F"));
 
   test("entry declarations update without stale text", () => {
-    const result = classify(["grape"], {
+    const result = classify(["grape", "vegetable"], {
       honey: "Orange blossom",
       allergens: "Almond",
       heat: "Mild"
@@ -170,14 +172,98 @@ describe("BJCP 2026 classification", () => {
     expect(result.required).not.toContain("Sparkling");
   });
 
-  test("traditional mead needs no extra required text; background wood goes into Optional Info", () => {
+  test("traditional mead needs no extra required text; noticeable background wood must be declared", () => {
     expect(classify().required).toBe("");
     expect(classify().optional).toBe("");
     expect(classify().allergens).toBe("");
 
     const result = classify([], { aging: "background", wood: "Oak" });
-    expect(result.required).toBe("");
-    expect(result.optional).toBe("Background wood: Oak.");
+    expect(result.code).toBe("M1A");
+    expect(result.required).toBe("Background wood: Oak.");
+    expect(result.optional).toBe("");
+    expect(classify([], { aging: "background" }).missing).toContain(
+      "Describe the wood or barrel type."
+    );
+  });
+
+  test("Polish mead may be fortified with distilled spirits; liqueurs stay experimental", () => {
+    const polish = (name: string) =>
+      classifyMead({
+        ...initialMead,
+        character: "polish",
+        polishVariety: "Dwójniak",
+        ingredients: [{ name, group: "experimental" }]
+      });
+
+    expect(polish("Distilled spirits").code).toBe("M4C");
+    expect(polish("Liquor (e.g. Bourbon, Rum)").code).toBe("M4C");
+    expect(polish("Distilled spirits").required).toContain("Distilled spirits");
+    expect(polish("Orange liqueur").code).toBe("M4F");
+    expect(polish("Maple syrup").code).toBe("M4F");
+    expect(
+      classify([], {
+        ingredients: [{ name: "Distilled spirits", group: "experimental" }]
+      }).code
+    ).toBe("M4F");
+  });
+
+  test("heat is declared only with spice or vegetable additions", () => {
+    expect(classify(["vegetable"], { heat: "Hot" }).required).toContain(
+      "Heat: Hot."
+    );
+    expect(classify(["berry"], { heat: "Hot" }).required).not.toContain(
+      "Heat"
+    );
+  });
+
+  test("describeMead turns form selections into a chat draft", () => {
+    const mead: Mead2026 = {
+      ...initialMead,
+      ingredients: [
+        { name: "Pear", group: "pome" },
+        { name: "Vanilla", group: "spice" }
+      ],
+      sweetness: "Semi-Sweet",
+      aging: "background",
+      wood: "French oak",
+      honey: "Orange blossom"
+    };
+    const draft = describeMead(mead, classifyMead(mead));
+
+    expect(draft).toContain("semi-sweet, still, and standard strength");
+    expect(draft).toContain("Pear (pome fruit), Vanilla (herbs / spices)");
+    expect(draft).toContain("Honey: Orange blossom.");
+    expect(draft).toContain("background level: French oak");
+    expect(draft).toContain("M3C Fruit and Spice Mead");
+  });
+
+  test("Polish varieties carry their vital statistics", () => {
+    expect(polishVariety("Czwórniak")).toMatchObject({
+      abv: "9–12%",
+      strength: "Standard",
+      sweetness: "Semi-Sweet"
+    });
+    expect(polishVariety("Trójniak")?.strength).toBe("Standard or Sack");
+    expect(polishVariety("Dwójniak")?.strength).toBe("Sack");
+    expect(polishVariety("Półtorak")?.sweetness).toBe("Sweet");
+    expect(polishVariety("")).toBeNull();
+    expect(polishVariety("toString")).toBeNull();
+  });
+
+  test("describeMead reports Polish strength and carbonation from the variety and stays under the chat limit", () => {
+    const mead: Mead2026 = {
+      ...initialMead,
+      character: "polish",
+      polishVariety: "Trójniak",
+      carbonation: "Sparkling"
+    };
+    const draft = describeMead(mead, classifyMead(mead));
+    expect(draft).toContain("and still, at Trójniak strength (12–15% ABV)");
+    expect(draft).not.toContain("sparkling");
+    expect(draft).toContain("(Trójniak)");
+
+    const long = { ...initialMead, experimental: "x".repeat(5000) };
+    expect(describeMead(long, classifyMead(long)).length).toBeLessThan(2000);
   });
 
   test("braggot details go into Optional Info while allergens stay separate", () => {

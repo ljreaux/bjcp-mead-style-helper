@@ -235,3 +235,21 @@ describe("anonymous BJCP chat contract", () => {
       expect(isOfficialBjcpLink(url)).toBe(false);
   });
 });
+
+describe("session connection failures", () => {
+  test("a failed session request says the message was not sent and allows retry", async () => {
+    const client = createChatClient("http://localhost:3000", (async () => {
+      throw new Error("Network unavailable");
+    }) as typeof fetch);
+    const error = await client
+      .createSession(new AbortController().signal)
+      .catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(ChatRequestError);
+    expect(error.code).toBe("SESSION_UNREACHABLE");
+    const detail = describeChatError(error);
+    expect(detail.retryable).toBe(true);
+    expect(detail.ended).toBe(false);
+    expect(detail.message).toContain("hasn’t been sent");
+  });
+});

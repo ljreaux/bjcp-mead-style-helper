@@ -111,6 +111,13 @@ export function describeChatError(error: ChatRequestError) {
       retryable: false,
       ended: false
     };
+  if (error.code === "SESSION_UNREACHABLE")
+    return {
+      message:
+        "Chat couldn’t connect, so your message hasn’t been sent. Retry, or use the regular helper.",
+      retryable: true,
+      ended: false
+    };
   if (error.status === 400 || error.status === 413)
     return { message: error.message, retryable: false, ended: false };
   if (error.code === "REQUEST_CONFLICT")
@@ -191,7 +198,9 @@ export function createChatClient(
     } catch (error) {
       if (error instanceof ChatRequestError) throw error;
       throw new ChatRequestError(
-        "The chat service could not be reached. Please retry the same message."
+        "The chat service could not be reached. Please retry the same message.",
+        0,
+        "NETWORK"
       );
     } finally {
       clearTimeout(timeout);
@@ -202,7 +211,18 @@ export function createChatClient(
   return {
     async createSession(signal: AbortSignal) {
       // Deliberately no body and no JSON Content-Type on session creation.
-      return parseSession(await post("sessions", {}, signal));
+      try {
+        return parseSession(await post("sessions", {}, signal));
+      } catch (error) {
+        // No turn was sent yet, so the message is safe to resend as-is.
+        if (error instanceof ChatRequestError && error.code === "NETWORK")
+          throw new ChatRequestError(
+            error.message,
+            0,
+            "SESSION_UNREACHABLE"
+          );
+        throw error;
+      }
     },
     async sendTurn(
       session: ChatSession,

@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Separator } from "./ui/separator";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Info } from "lucide-react";
-import { capitalize } from "lodash";
+import capitalize from "lodash/capitalize";
 import StrengthLevelSelect from "./StrengthLevelSelect";
 import { Skeleton } from "./ui/skeleton";
 

@@ -1,4 +1,10 @@
-import { type FormEvent, useId, useLayoutEffect, useRef } from "react";
+import {
+  type FormEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef
+} from "react";
 import { LoaderCircle, MessageCircle, RotateCcw, Send } from "lucide-react";
 import type { useBjcpChat } from "@/hooks/useBjcpChat";
 import { ChatResponse } from "./ChatResponse";
@@ -38,8 +44,29 @@ export default function AnonymousBjcpChat({
     const viewport = historyRef.current?.querySelector<HTMLDivElement>(
       '[data-slot="scroll-area-viewport"]'
     );
-    if (viewport) viewport.scrollTop = viewport.scrollHeight;
+    if (!viewport) return;
+    const exchanges = viewport.querySelectorAll<HTMLElement>("[data-exchange]");
+    const latest = exchanges[exchanges.length - 1];
+    const bottom = viewport.scrollHeight - viewport.clientHeight;
+    if (!latest) {
+      viewport.scrollTop = bottom;
+      return;
+    }
+    // Show the start of the latest exchange; a long reply is read from its top
+    // instead of landing on its last line.
+    const top =
+      latest.getBoundingClientRect().top -
+      viewport.getBoundingClientRect().top +
+      viewport.scrollTop -
+      12;
+    viewport.scrollTop = Math.min(top, bottom);
   }, [active, chat.exchanges, chat.busy, chat.failure, chat.ended]);
+  // The first open renders after the lazy chunk loads, past the popover's own
+  // autofocus. Skip coarse pointers so phones don't raise the keyboard.
+  useEffect(() => {
+    if (active && window.matchMedia?.("(pointer: fine)").matches)
+      composerRef.current?.focus();
+  }, [active]);
   const id = useId();
   const remaining = chat.session?.remainingTurns ?? 3;
   const locked = chat.busy || chat.hasPending || chat.ended;
@@ -83,8 +110,10 @@ export default function AnonymousBjcpChat({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={chat.busy || !chat.exchanges.length}
-            className={chat.ended ? "invisible" : undefined}
+            disabled={chat.busy}
+            className={
+              chat.ended || !chat.exchanges.length ? "invisible" : undefined
+            }
             onClick={reset}
           >
             <RotateCcw aria-hidden="true" className="size-4" /> New conversation
@@ -116,7 +145,11 @@ export default function AnonymousBjcpChat({
             )}
 
             {chat.exchanges.map((exchange) => (
-              <div key={exchange.request.requestId} className="space-y-3">
+              <div
+                key={exchange.request.requestId}
+                data-exchange
+                className="space-y-3"
+              >
                 <Message align="end" aria-label="Your message">
                   <MessageContent>
                     <Bubble align="end" variant="tinted">
@@ -255,6 +288,7 @@ export default function AnonymousBjcpChat({
               <Textarea
                 ref={composerRef}
                 id={id}
+                data-chat-composer
                 value={draft}
                 maxLength={2000}
                 rows={3}

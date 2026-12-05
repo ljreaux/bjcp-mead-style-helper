@@ -164,3 +164,49 @@ export const ingredients: Ingredient2026[] = Object.entries(groups).flatMap(
   ([group, names]) =>
     names.map((name) => ({ name, group: group as IngredientGroup }))
 );
+
+// M4C vital statistics. Strength and carbonation (still) are assumed from the
+// variety; sweetness must still be declared, so `sweetness` is only the
+// variety's typical level ("roughly" semi-sweet or sweet, per the guidelines,
+// and above 1.065 FG for Dwójniak and Półtorak).
+export const polishVarieties = {
+  Czwórniak: {
+    ratio: "1:3",
+    minAge: "9 months",
+    abv: "9–12%",
+    fg: "1.012–1.033",
+    strength: "Standard",
+    sweetness: "Semi-Sweet"
+  },
+  Trójniak: {
+    ratio: "1:2",
+    minAge: "1 year",
+    abv: "12–15%",
+    fg: "1.024–1.045",
+    strength: "Standard or Sack",
+    sweetness: "Sweet"
+  },
+  Dwójniak: {
+    ratio: "1:1",
+    minAge: "2 years",
+    abv: "15–18%",
+    fg: "1.065–1.089",
+    strength: "Sack",
+    sweetness: "Sweet"
+  },
+  Półtorak: {
+    ratio: "1:0.5",
+    minAge: "3 years",
+    abv: "15–18%",
+    fg: "1.150–1.170",
+    strength: "Sack",
+    sweetness: "Sweet"
+  }
+} as const;
+
+export type PolishVariety = keyof typeof polishVarieties;
+
+export const polishVariety = (name: string) =>
+  Object.hasOwn(polishVarieties, name)
+    ? polishVarieties[name as PolishVariety]
+    : null;

@@ -1,4 +1,10 @@
-import { styles, type Ingredient2026, type StyleCode } from "./styles";
+import {
+  ingredientGroups,
+  polishVariety,
+  styles,
+  type Ingredient2026,
+  type StyleCode
+} from "./styles";
 
 export type Mead2026 = {
   ingredients: Ingredient2026[];
@@ -32,10 +38,25 @@ export const initialMead: Mead2026 = {
   allergens: ""
 };
 
+// M4C: "Modern versions may be fortified with distilled spirits." Liqueurs are
+// flavored, sweetened products and remain experimental.
+const distilledSpirit =
+  /spirit|liquor|brandy|vodka|bourbon|whisk(e)?y|\brum\b|\bgin\b|cognac|armagnac|grappa|okowita|spirytus/i;
+
+export const isDistilledSpirit = (name: string) =>
+  distilledSpirit.test(name) && !/liqueur/i.test(name);
+
 export function classifyMead(mead: Mead2026) {
   const has = (group: Ingredient2026["group"]) =>
     mead.ingredients.some((i) => i.group === group);
   const fruitGroups = ["pome", "grape", "berry", "stone", "fruit"] as const;
+  const polish = mead.character === "polish";
+  const experimentalIngredient = mead.ingredients.some(
+    (i) =>
+      i.group === "experimental" && !(polish && isDistilledSpirit(i.name))
+  );
+  // Heat level is only meaningful for spice or vegetable additions.
+  const heat = has("spice") || has("vegetable") ? mead.heat : "";
   const fruit = fruitGroups.filter(has);
   const shv = has("spice") || has("vegetable");
 
@@ -44,7 +65,7 @@ export function classifyMead(mead: Mead2026) {
 
   const unusual =
     mead.experimental.trim() ||
-    has("experimental") ||
+    experimentalIngredient ||
     (has("hops") && !has("malt") && mead.character !== "polish") ||
     (has("malt") &&
       (fruit.length > 0 || shv || mead.character !== "regular")) ||
@@ -57,7 +78,7 @@ export function classifyMead(mead: Mead2026) {
   } else if (mead.character === "polish") {
     base = "M4C";
     reason =
-      "You identified a traditional Polish mead. Confirm its variety, ratios, ingredients, age, and distinctive character against M4C.";
+      "You identified a traditional Polish mead. Fruit, spices, hops, and fortification with distilled spirits are allowed. Confirm its variety, ratios, ingredients, age, and distinctive character against M4C.";
   } else if (has("malt")) {
     base = "M4A";
     reason =
@@ -148,12 +169,11 @@ export function classifyMead(mead: Mead2026) {
   if (declared.length)
     required.push(`${declared.map((i) => i.name).join("; ")}.`);
 
-  if (
-    ["M4D", "M4E", "M4F"].includes(code) &&
-    mead.aging !== "none" &&
-    mead.wood.trim()
-  )
-    required.push(`Wood / barrel: ${mead.wood.trim()}.`);
+  // Noticeable wood must be declared in any style, even at a background level.
+  if (mead.aging !== "none" && mead.wood.trim())
+    required.push(
+      `${mead.aging === "background" ? "Background wood" : "Wood / barrel"}: ${mead.wood.trim()}.`
+    );
 
   if (mead.aging === "barrel" && mead.barrelContents.trim())
     required.push(`Prior contents: ${mead.barrelContents.trim()}.`);
@@ -161,13 +181,10 @@ export function classifyMead(mead: Mead2026) {
   if (mead.experimental.trim())
     required.push(`Experimental nature: ${mead.experimental.trim()}.`);
 
-  if (mead.heat) required.push(`Heat: ${mead.heat}.`);
+  if (heat) required.push(`Heat: ${heat}.`);
 
   const optional = [
     mead.honey.trim() ? `Honey: ${mead.honey.trim()}.` : "",
-    mead.aging === "background" && mead.wood.trim() && code !== "M4F"
-      ? `Background wood: ${mead.wood.trim()}.`
-      : "",
     base === "M4A"
       ? `Malt / beer: ${mead.ingredients
           .filter((i) => i.group === "malt")
@@ -187,4 +204,67 @@ export function classifyMead(mead: Mead2026) {
     allergens: mead.allergens.trim(),
     optional
   };
+}
+
+const experimentalLimit = 600;
+
+// A first chat message built from the form, so the chat starts from what the
+// brewer already entered. It stays well under the 2,000-character chat limit.
+export function describeMead(
+  mead: Mead2026,
+  result: ReturnType<typeof classifyMead>
+): string {
+  const polish = result.base === "M4C";
+  const variety = polishVariety(mead.polishVariety);
+  const sentences = [
+    polish
+      ? `My mead is ${mead.sweetness.toLowerCase()} and still, at ${variety ? `${mead.polishVariety} strength (${variety.abv} ABV)` : "the Polish variety’s strength"}.`
+      : `My mead is ${mead.sweetness.toLowerCase()}, ${mead.carbonation.toLowerCase()}, and ${mead.strength.toLowerCase()} strength.`
+  ];
+
+  if (mead.ingredients.length)
+    sentences.push(
+      `Added ingredients: ${mead.ingredients
+        .map((i) => `${i.name} (${ingredientGroups[i.group].toLowerCase()})`)
+        .join(", ")}.`
+    );
+  else sentences.push("No ingredients beyond honey and water.");
+
+  if (mead.honey.trim()) sentences.push(`Honey: ${mead.honey.trim()}.`);
+  if (mead.character === "bochet")
+    sentences.push("It has a noticeable caramelized (bochet) honey character.");
+  if (mead.character === "polish")
+    sentences.push(
+      `It is a traditional Polish mead${mead.polishVariety ? ` (${mead.polishVariety})` : ""}.`
+    );
+
+  const wood = mead.wood.trim();
+  if (mead.aging === "background")
+    sentences.push(`Wood is at a background level${wood ? `: ${wood}` : ""}.`);
+  if (mead.aging === "wood")
+    sentences.push(`Wood character is above background${wood ? `: ${wood}` : ""}.`);
+  if (mead.aging === "barrel")
+    sentences.push(
+      `It was aged in a used barrel${wood ? ` (${wood})` : ""} with noticeable character from its prior contents${mead.barrelContents.trim() ? ` (${mead.barrelContents.trim()})` : ""}.`
+    );
+
+  const experimental = mead.experimental.trim();
+  if (experimental)
+    sentences.push(
+      `Experimental aspects: ${
+        experimental.length > experimentalLimit
+          ? `${experimental.slice(0, experimentalLimit).trimEnd()}…`
+          : experimental
+      }`
+    );
+  if (
+    mead.heat &&
+    mead.ingredients.some((i) => i.group === "spice" || i.group === "vegetable")
+  )
+    sentences.push(`Spicy heat: ${mead.heat.toLowerCase()}.`);
+
+  sentences.push(
+    `The helper suggests ${result.code} ${styles[result.code].name}. Is that the best fit?`
+  );
+  return sentences.join(" ");
 }
