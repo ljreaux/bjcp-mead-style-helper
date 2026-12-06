@@ -1,5 +1,5 @@
 [[redirects]]
   from = "/*"
   to = "https://style-help.meadtools.com/:splat"
-  status = 302
+  status = 301
   force = true
